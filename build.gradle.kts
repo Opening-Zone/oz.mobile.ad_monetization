@@ -85,9 +85,9 @@ android {
         implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
         // Google Play Services Ads + UMP
-        api("com.google.android.gms:play-services-ads:25.4.0")
+        api("com.google.android.gms:play-services-ads:25.5.0")
         api("com.google.android.ump:user-messaging-platform:4.0.0")
-        api("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.2.1") {
+        api("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0") {
             exclude(group = "com.google.android.gms", module = "play-services-ads-api")
         }
 

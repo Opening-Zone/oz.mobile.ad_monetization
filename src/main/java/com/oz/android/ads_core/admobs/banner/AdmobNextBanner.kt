@@ -214,12 +214,11 @@ class AdmobNextBanner(
     }
 
     override fun detachFromParent() {
+        val viewToDetach = adView ?: return
         val detachRunnable = Runnable {
-            adView?.let { view ->
-                val parent = view.parent
-                if (parent is ViewGroup) {
-                    parent.removeView(view)
-                }
+            val parent = viewToDetach.parent
+            if (parent is ViewGroup) {
+                parent.removeView(viewToDetach)
             }
         }
 
@@ -232,10 +231,28 @@ class AdmobNextBanner(
     }
 
     override fun destroy() {
-        adView?.destroy()
+        val viewToDestroy = adView
         adView = null
         pendingContainer = null
         containerForSizeCalculation = null
+
+        if (viewToDestroy != null) {
+            val destroyRunnable = Runnable {
+                val parent = viewToDestroy.parent
+                if (parent is ViewGroup) {
+                    parent.removeView(viewToDestroy)
+                }
+                viewToDestroy.destroy()
+            }
+            // AdView.destroy() mutates its ViewGroup hierarchy (removeAllViews -> requestLayout),
+            // so it must always run on the main thread to avoid CalledFromWrongThreadException
+            // corrupting PFLAG_FORCE_LAYOUT up to ViewRootImpl.
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                destroyRunnable.run()
+            } else {
+                mainHandler.post(destroyRunnable)
+            }
+        }
     }
 
     private fun calculateAdSizeDp(): Int {
