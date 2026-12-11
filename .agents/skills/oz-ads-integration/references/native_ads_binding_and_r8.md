@@ -11,7 +11,7 @@ Every native ad layout requires Google AdMob's `NativeAdView` as the root elemen
 - Body / Secondary text (`TextView`)
 - Call to Action button (`MaterialButton` / `TextView` / `Button`)
 - App Icon (`ImageView`)
-- Media Content (`com.google.android.gms.ads.nativead.MediaView`)
+- Media Content (`com.google.android.libraries.ads.mobile.sdk.nativead.MediaView` for pure GMA Next-Gen, or `com.google.android.gms.ads.nativead.MediaView` if legacy `play-services-ads` is included)
 - Ad Attribution badge / AdChoices (`TextView` / `com.google.android.gms.ads.nativead.AdChoicesView`)
 
 ### Standard XML Layout Example (`custom_native_admob_medium.xml`)
@@ -145,4 +145,69 @@ At runtime, `getIdentifier()` returns `0`, and the ad displays with empty headli
 
    # Keep Oz Ads SDK classes
    -keep class com.oz.android.** { *; }
+   ```
+
+---
+
+## 3. Pangle Mediation (GMA Next-Gen, AAB & R8 / `shrinkResources`)
+
+### Common Production Failure
+In release AAB builds with `isMinifyEnabled = true` and `isShrinkResources = true` (especially when `namespace != applicationId`), Ad Inspector reports:
+```text
+Pangle US SDK — Failure
+Adapter: Failed: Didn't initialize
+SDK: Failed: resources not found, if you use aab please call PAGConfig.setPackageName
+```
+
+### Mandatory Checklist for Every App Integrating Pangle
+
+1. **Pangle Maven repo** in `settings.gradle.kts`:
+   ```kotlin
+   maven { url = uri("https://artifact.bytedance.com/repository/pangle/") }
+   ```
+
+2. **Exclude legacy `play-services-ads`** in `app/build.gradle.kts` when using pure GMA Next-Gen (`ads-mobile-sdk`):
+   ```kotlin
+   configurations.configureEach {
+       exclude(group = "com.google.android.gms", module = "play-services-ads")
+       exclude(group = "com.google.android.gms", module = "play-services-ads-lite")
+       exclude(group = "com.google.android.gms", module = "play-services-ads-api")
+   }
+   ```
+   > Also ensure all native ad XML layouts use `<com.google.android.libraries.ads.mobile.sdk.nativead.MediaView>` (not `com.google.android.gms.ads.nativead.MediaView`), otherwise inflation will throw `ClassNotFoundException` once `play-services-ads` is excluded.
+
+3. **Call `PAGConfig.setPackageName` and `PangleMediationAdapter.setPAConsent` in `Application.onCreate()`** (before `MobileAds.initialize`):
+   ```kotlin
+   PAGConfig.setPackageName(packageName)
+   PangleMediationAdapter.setPAConsent(PAGConstant.PAGPAConsentType.PAG_PA_CONSENT_TYPE_CONSENT)
+   ```
+
+4. **Whitelist all `tt_*` resources in `app/src/main/res/raw/keep.xml`**:
+   ```xml
+   <?xml version="1.0" encoding="utf-8"?>
+   <resources xmlns:tools="http://schemas.android.com/tools"
+       tools:keep="@layout/tt_*,@anim/tt_*,@drawable/tt_*,@string/tt_*,@color/tt_*,@dimen/tt_*,@integer/tt_*,@style/tt_*,@attr/tt_*,@raw/tt_*,@mipmap/tt_*,@id/tt_*,@menu/tt_*" />
+   ```
+
+5. **Add Pangle ProGuard / R8 rules in `app/proguard-rules.pro`**:
+   ```proguard
+   # Pangle SDK & AdMob Pangle Mediation Adapter (preserve classes and tt_* resources)
+   -keep class com.bytedance.sdk.** { *; }
+   -keep class com.pgl.ssdk.** { *; }
+   -keep class com.google.ads.mediation.pangle.** { *; }
+   -keepclassmembers class **.R$string { public static int tt_*; }
+   -keepclassmembers class **.R$raw { public static int tt_*; }
+   -keepclassmembers class **.R$drawable { public static int tt_*; }
+   -keepclassmembers class **.R$mipmap { public static int tt_*; }
+   -keepclassmembers class **.R$id { public static int tt_*; }
+   -keepclassmembers class **.R$layout { public static int tt_*; }
+   -keepclassmembers class **.R$menu { public static int tt_*; }
+   -keepclassmembers class **.R$style { public static int tt_*; }
+   -keepclassmembers class **.R$attr { public static int tt_*; }
+   -keepclassmembers class **.R$dimen { public static int tt_*; }
+   -keepclassmembers class **.R$color { public static int tt_*; }
+   -keepclassmembers class **.R$anim { public static int tt_*; }
+   -keepclassmembers class **.R$integer { public static int tt_*; }
+   -dontwarn com.bytedance.sdk.**
+   -dontwarn com.pgl.ssdk.**
    ```

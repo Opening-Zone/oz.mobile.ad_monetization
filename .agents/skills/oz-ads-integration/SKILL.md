@@ -45,12 +45,31 @@ The Oz Ads SDK is organized into four distinct layers:
 ### 2.1. Gradle Setup
 In `settings.gradle.kts`:
 ```kotlin
-include(":android_ads")
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("https://artifact.bytedance.com/repository/pangle/") } // Required for Pangle mediation
+    }
+}
+include(":core:android_ads")
 ```
 In `app/build.gradle.kts`:
 ```kotlin
-implementation(project(":android_ads"))
+// When running pure GMA Next-Gen SDK (AdsCoreType.ADMOB_NEXT_GEN), exclude legacy
+// play-services-ads pulled transitively by mediation adapters (Pangle, Vungle, etc.)
+configurations.configureEach {
+    exclude(group = "com.google.android.gms", module = "play-services-ads")
+    exclude(group = "com.google.android.gms", module = "play-services-ads-lite")
+    exclude(group = "com.google.android.gms", module = "play-services-ads-api")
+}
+
+dependencies {
+    implementation(project(":core:android_ads"))
+    implementation("com.google.ads.mediation:pangle:8.5.0.2.0") // Use version compatible with ads-mobile-sdk
+}
 ```
+> **Important:** When `play-services-ads` is excluded, native ad XML layouts must use `<com.google.android.libraries.ads.mobile.sdk.nativead.MediaView>` instead of `<com.google.android.gms.ads.nativead.MediaView>`.
 
 In `app/src/main/AndroidManifest.xml`:
 ```xml
@@ -60,7 +79,7 @@ In `app/src/main/AndroidManifest.xml`:
 ```
 
 ### 2.2. Application Initialization
-Initialize `OzAdsManager` in your `Application` class (`onCreate()`):
+Initialize `OzAdsManager` and mediation pre-init hooks in your `Application` class (`onCreate()`), **before** `MobileAds.initialize(...)` runs in `MainActivity`:
 ```kotlin
 val showAds = AdsManager.isAdsEnabled()
 OzAdsManager.getInstance().updateConfig {
@@ -71,6 +90,13 @@ OzAdsManager.getInstance().updateConfig {
         adsCoreType = AdsCoreType.ADMOB_NEXT_GEN
     )
 }
+
+// Pangle mediation (required before GMA Next-Gen SDK initializes):
+// 1. Fixes AAB / namespace != applicationId error:
+//    "Failed: resources not found, if you use aab please call PAGConfig.setPackageName"
+// 2. Forwards US states / PA consent signal to Pangle SDK.
+PAGConfig.setPackageName(packageName)
+PangleMediationAdapter.setPAConsent(PAGConstant.PAGPAConsentType.PAG_PA_CONSENT_TYPE_CONSENT)
 ```
 
 ---
@@ -88,8 +114,9 @@ OzAdsManager.getInstance().updateConfig {
    If a user has purchased Ad-Free VIP, rewarded ad triggers must bypass the ad load completely and immediately grant the reward in `onAdPreparationRefused()`.
 5. **RecyclerView Native Ad Persistence**:
    In `RecyclerView` or `ViewPager2`, standard native views get destroyed on scroll/page swipe. Always use `PersistentNativeAdView` (which ignores `onDetachedFromWindow()` destruction) and maintain expand/collapse layout logic.
-6. **R8 / Resource Shrinking Protection**:
-   Native ad binding uses layout view IDs (`ad_headline`, `ad_call_to_action`, etc.). You must ensure `res/values/ids.xml` declares them or `res/raw/keep.xml` protects them from being stripped during minification.
+6. **R8 / Resource Shrinking Protection (Native Ads & Pangle)**:
+   - Native ad binding uses dynamic view IDs (`ad_headline`, `ad_call_to_action`, etc.) — keep them via `res/values/ids.xml` or `res/raw/keep.xml`.
+   - Pangle SDK dynamically looks up `tt_*` resources — when `isShrinkResources = true` and `isMinifyEnabled = true`, you **must** whitelist `@*/tt_*` in `app/src/main/res/raw/keep.xml`, keep `com.bytedance.sdk.**` / `com.pgl.ssdk.**` / `R$*.tt_*` in `proguard-rules.pro`, and call `PAGConfig.setPackageName(packageName)` before SDK init (see [Native Ad Binding & R8 Reference](./references/native_ads_binding_and_r8.md)).
 7. **Fast-Path Consent for Non-EU Users**:
    Do not block the splash screen with UMP consent checks for users outside the EU/EEA. Use `RegionHelper.isEuRegion(context)` to immediately initialize ads and sync UMP in the background.
 
